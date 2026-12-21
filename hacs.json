@@ -1,5 +1,5 @@
 {
-  "name": "HomePlug AV",
+  "name": "HomePlug AV (TP-Link fork)",
   "domains": [
     "binary_sensor",
     "button",
