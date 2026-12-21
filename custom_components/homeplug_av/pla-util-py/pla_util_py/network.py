@@ -17,11 +17,13 @@ file descriptor.  Scapy does all the heavy lifting for us.
 
 from typing import Callable, Optional, Any
 import logging
+import threading
 import time
 import platform
 import os
 
 from scapy.all import Ether, Raw, sendp, sniff, conf, get_if_hwaddr  # type: ignore
+from scapy.error import Scapy_Exception  # type: ignore
 from scapy.sendrecv import AsyncSniffer  # type: ignore
 
 from .messages import ether_type_for_payload
@@ -34,6 +36,7 @@ class NetworkError(RuntimeError):
 
 
 DEFAULT_TIMEOUT = 0.5  # seconds – mirrors Ada default of 500 ms
+SNIFFER_START_TIMEOUT = 5.0  # seconds to wait for the capture socket to open
 BROADCAST_MAC = "ff:ff:ff:ff:ff:ff"
 
 
@@ -59,6 +62,40 @@ def _resolve_interface(preferred: Optional[str] = None) -> str:
             return iface.name
 
     raise NetworkError("Could not find a suitable network interface – use --interface")
+
+
+def _start_sniffer(**kwargs: Any) -> AsyncSniffer:
+    """Start an AsyncSniffer and return once its capture socket is open.
+
+    Do not pass ``timeout``: Scapy 2.8 rejects it. Callers bound the wait
+    themselves and must call ``_stop_sniffer`` when they are done.
+    """
+
+    ready = threading.Event()
+    sniffer = AsyncSniffer(started_callback=ready.set, **kwargs)
+    sniffer.start()
+
+    deadline = time.monotonic() + SNIFFER_START_TIMEOUT
+    while not ready.wait(0.01):
+        if not sniffer.thread.is_alive():
+            sniffer.join()  # re-raises the capture thread's exception, if any
+            raise NetworkError("Packet capture stopped before it was ready")
+        if time.monotonic() >= deadline:
+            raise NetworkError("Timed out starting packet capture")
+
+    return sniffer
+
+
+def _stop_sniffer(sniffer: AsyncSniffer) -> None:
+    """Stop *sniffer* and wait for its thread, even if it already finished."""
+
+    try:
+        sniffer.stop(join=False)
+    except Scapy_Exception:
+        # Raised when the sniffer has already stopped, e.g. *count* was reached.
+        if sniffer.running:
+            raise
+    sniffer.join()
 
 
 def send_message(
@@ -101,16 +138,16 @@ def send_message(
         return True
 
     # Arm the sniffer *before* sending to avoid timing races where the reply
-    # arrives faster than we can call sniff().  AsyncSniffer runs in a
-    # separate thread and will stop automatically after *timeout* seconds or
-    # after the *count* is reached (whichever comes first).
-    sniffer = AsyncSniffer(iface=iface, timeout=timeout, lfilter=_match, count=1, store=True)
-    sniffer.start()
+    # arrives faster than we can call sniff().  The sniffer thread ends by
+    # itself after the first match; otherwise we stop it after *timeout*.
+    sniffer = _start_sniffer(iface=iface, lfilter=_match, count=1, store=True)
+    try:
+        t_start = time.time()
+        sendp(frame, iface=iface, verbose=False)
+        sniffer.join(timeout)
+    finally:
+        _stop_sniffer(sniffer)
 
-    t_start = time.time()
-    sendp(frame, iface=iface, verbose=False)
-
-    sniffer.join(timeout + 0.1)  # small guard interval
     pkts = sniffer.results  # type: ignore[attr-defined]
     elapsed = time.time() - t_start
 
@@ -206,23 +243,19 @@ def send_message_collect(
     # the "results" attribute (which is only populated once the sniffer is
     # stopped) but store packets on-the-fly via the callback above.
 
-    sniffer = AsyncSniffer(iface=iface, lfilter=_match, prn=_store, store=False)
-    sniffer.start()
+    sniffer = _start_sniffer(iface=iface, lfilter=_match, prn=_store, store=False)
+    try:
+        sendp(frame, iface=iface, verbose=False)
 
-    sendp(frame, iface=iface, verbose=False)
+        # Wait for the first confirmation up to *timeout* seconds.
+        deadline = time.time() + timeout
+        while time.time() < deadline and not captured:
+            time.sleep(0.01)
 
-    # Wait for the first confirmation up to *timeout* seconds.
-    deadline = time.time() + timeout
-    while time.time() < deadline and not captured:
-        time.sleep(0.01)
-
-    if not captured:  # nothing at all
-        sniffer.stop()
-        return []
-
-    # First reply seen – keep listening for *window* seconds more.
-    time.sleep(window)
-
-    sniffer.stop()
+        if captured:
+            # First reply seen – keep listening for *window* seconds more.
+            time.sleep(window)
+    finally:
+        _stop_sniffer(sniffer)
 
     return captured

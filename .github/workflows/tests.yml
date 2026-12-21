@@ -13,6 +13,10 @@ jobs:
   tests:
     name: Python tests
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        scapy: ["2.6.1", "2.8.0"]
 
     steps:
       - name: Check out repository
@@ -21,12 +25,12 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.14"
 
       - name: Install test dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r requirements-dev.txt
+          python -m pip install -r requirements-dev.txt scapy==${{ matrix.scapy }}
 
       - name: Compile Python files
         run: python -m compileall -q custom_components/homeplug_av tests tools
