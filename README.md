@@ -1,9 +1,12 @@
-# HomePlug AV for Home Assistant
+# HomePlug AV (TP-Link fork) for Home Assistant
 
-[![Tests](https://github.com/xuio/homeassistant-homeplug-av/actions/workflows/tests.yml/badge.svg)](https://github.com/xuio/homeassistant-homeplug-av/actions/workflows/tests.yml)
-[![HACS Custom](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://www.hacs.xyz/)
-[![Home Assistant 2024.8+](https://img.shields.io/badge/Home%20Assistant-2024.8%2B-41BDF5.svg)](https://www.home-assistant.io/)
-[![GitHub Release](https://img.shields.io/github/v/release/xuio/homeassistant-homeplug-av?sort=semver)](https://github.com/xuio/homeassistant-homeplug-av/releases)
+A fork of [xuio/homeassistant-homeplug-av](https://github.com/xuio/homeassistant-homeplug-av),
+maintained for two TP-Link powerline adapters: a TL-PA7017P 4.0 and a
+TL-WPA7617 1.0. The integration is the work of its original author,
+[@xuio](https://github.com/xuio).
+
+> **Status:** version 0.2.0 has been tested with simulated adapters on Home
+> Assistant 2026.12.3. It has not yet been confirmed on real adapters.
 
 HomePlug AV is a Home Assistant custom integration for monitoring powerline
 adapters on the local Ethernet segment. It discovers HomePlug AV/AV2 devices,
@@ -17,6 +20,7 @@ as the UniFi two-wire PoE extender.
 
 ## Contents
 
+- [Differences From Upstream](#differences-from-upstream)
 - [Highlights](#highlights)
 - [Supported Hardware](#supported-hardware)
 - [Installation](#installation)
@@ -27,6 +31,27 @@ as the UniFi two-wire PoE extender.
 - [Troubleshooting](#troubleshooting)
 - [Development](#development)
 - [Qualcomm Atheros Support](#qualcomm-atheros-support)
+
+## Differences From Upstream
+
+Based on upstream commit `f9fa374`.
+
+- Link rates work with Scapy 2.8, which rejects the way upstream waits for
+  replies.
+- Requests are sent only once packet capture is running, so quick replies are
+  not missed.
+- Link rates have a state class, so Home Assistant keeps long-term statistics.
+- Link entities are kept when an adapter is unplugged, instead of being deleted
+  after five minutes. Offline adapters are kept for 30 days instead of 24 hours.
+- Polling and discovery failures are logged once per outage, and once on
+  recovery.
+- Zero padding in short replies is no longer read as an extra adapter.
+- Adapters keep their number after you rename the device.
+- Known TP-Link adapters show TP-Link as the manufacturer, and the setup and
+  options forms have labels.
+
+The integration domain is still `homeplug_av`, and unique IDs are unchanged.
+The fork therefore replaces the original and cannot be installed next to it.
 
 ## Highlights
 
@@ -46,12 +71,12 @@ as the UniFi two-wire PoE extender.
 The integration is designed for HomePlug AV and HomePlug AV2 adapters that
 respond to local HomePlug management frames on EtherType `0x88e1`.
 
-Observed and tested:
+Reported by upstream, plus the two TP-Link models this fork is for:
 
 | Device family | Backend | Notes |
 | --- | --- | --- |
 | UniFi two-wire PoE extender | QCA / Qualcomm Atheros | Reports as QCA6410 with vendor network stats. |
-| TP-Link TL-PA7017P 4.0 and TL-WPA7617 1.0 | Broadcom | Answer Broadcom/MediaXtream discovery. |
+| TP-Link TL-PA7017P 4.0 and TL-WPA7617 1.0 | Broadcom | Both answer Broadcom/MediaXtream discovery. Link rates not yet confirmed with this fork. |
 | HomePlug AV2 adapters with OUI `00:1f:84` | Standard HomePlug | Discovery works; optional stats depend on chipset support. |
 | Broadcom/MediaXtream-style adapters | Broadcom | Original command path retained. |
 
@@ -61,14 +86,32 @@ Assistant process must be allowed to open raw Ethernet sockets.
 
 ## Installation
 
-### HACS
+### Marketplace
 
-1. Open HACS.
-2. Add this repository as a custom repository:
-   `https://github.com/xuio/homeassistant-homeplug-av`
-3. Select category `Integration`.
-4. Install `HomePlug AV`.
-5. Restart Home Assistant.
+The Marketplace replaced HACS in Home Assistant 2026.11. Adding a repository
+from a link needs a connected GitHub account.
+
+1. If the original integration is installed, follow
+   [Replacing the original](#replacing-the-original) first.
+2. Open `Settings -> Marketplace` and select `Add from link`.
+3. Enter `https://github.com/richardthe3rd/homeassistant-homeplug-av`.
+4. Install `HomePlug AV (TP-Link fork)`.
+5. Restart Home Assistant if it asks you to.
+6. Open `Settings -> Devices & services -> Add integration` and search for
+   `HomePlug AV`.
+
+### Replacing the original
+
+The Marketplace refuses to install the fork while the original is installed.
+
+1. Take a Home Assistant backup.
+2. Open the original `HomePlug AV` in the Marketplace, then select
+   `Uninstall` and `Delete and uninstall` from its three-dots menu.
+3. Install the fork as described above, restart, and add the integration again
+   on the same network interface.
+
+Home Assistant remembers deleted devices and entities for 30 days. Adding the
+integration again within that time restores entity IDs, device names and areas.
 
 ### Manual
 
@@ -208,6 +251,11 @@ Qualcomm Atheros support is currently implemented as a safe read-first backend
 and should not be released as stable until the mixed-adapter soak tests have
 run longer. The command matrix, polling policy, and current parity status are
 documented in [`docs/qualcomm-support.md`](docs/qualcomm-support.md).
+
+## Credits
+
+Original integration by [@xuio](https://github.com/xuio), at
+[xuio/homeassistant-homeplug-av](https://github.com/xuio/homeassistant-homeplug-av).
 
 ## License
 
