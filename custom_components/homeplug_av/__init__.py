@@ -71,8 +71,8 @@ def _registry_index_map(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, in
     registry = dr.async_get(hass)
     index_map: dict[str, int] = {}
     for device in dr.async_entries_for_config_entry(registry, entry.entry_id):
-        name = device.name_by_user or device.name
-        match = re.fullmatch(r"Adapter ([0-9]+)", name or "")
+        # Not name_by_user: a renamed adapter must keep its original index.
+        match = re.fullmatch(r"Adapter ([0-9]+)", device.name or "")
         if not match:
             continue
         for identifier_domain, identifier in device.identifiers:
@@ -471,6 +471,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "interface": interface,
         "pla": pla,
         "unloading": False,
+        "discovery_failed": False,
     }
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = entry_data
     _seed_adapters_from_index_map(entry_data, time.time())
@@ -480,6 +481,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             adapters = await hass.async_add_executor_job(_discover_with_retry, pla)
         except Exception as err:
             _LOGGER.warning("Initial powerline discovery failed: %s", err)
+            entry_data["discovery_failed"] = True
             adapters = []
 
     online_macs.update(_merge_discovered_adapters(entry_data, adapters, time.time()))
@@ -500,6 +502,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     )
     entry_data["coordinator"] = coordinator
 
+    def _discovery_failed(err: Exception) -> None:
+        """Warn about the first failure of an outage only."""
+
+        level = logging.DEBUG if entry_data["discovery_failed"] else logging.WARNING
+        _LOGGER.log(level, "Powerline discovery failed: %s", err)
+        entry_data["discovery_failed"] = True
+
     async def _refresh_discovery() -> None:
         """Refresh adapter presence and discover-list snapshots."""
 
@@ -512,8 +521,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             try:
                 result1 = await hass.async_add_executor_job(_discover_with_retry, pla)
             except Exception as err:
-                _LOGGER.debug("Powerline discovery poll failed: %s", err)
+                _discovery_failed(err)
                 return
+
+        if entry_data["discovery_failed"]:
+            _LOGGER.warning("Powerline discovery recovered")
+            entry_data["discovery_failed"] = False
 
         if result1 is None or entry_data.get("unloading"):
             return

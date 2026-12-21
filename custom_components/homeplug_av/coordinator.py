@@ -58,6 +58,7 @@ class PowerlineDataUpdateCoordinator(DataUpdateCoordinator[Dict[str, Any]]):
         self._qca_diagnostic_interval_seconds = qca_diagnostic_interval_seconds
         self._last_qca_diagnostic_refresh = 0.0
         self._last_poll_attempts = 0
+        self._failed_polls: set[str] = set()
 
         super().__init__(
             hass,
@@ -152,23 +153,6 @@ class PowerlineDataUpdateCoordinator(DataUpdateCoordinator[Dict[str, Any]]):
                 to_remove.append(entry.entity_id)
         for entity_id in to_remove:
             registry.async_remove(entity_id)
-
-    def _remove_registry_entities_for_link(self, source_mac: str, target_mac: str) -> None:
-        """Remove entity registry entries that belong to an expired mesh link."""
-
-        registry = er.async_get(self.hass)
-        unique_prefixes = (
-            f"powerline_{source_mac}_to_{target_mac}_",
-            f"powerline_{source_mac}_from_{target_mac}_",
-        )
-        unique_ids = {
-            f"powerline_{source_mac}_to_{target_mac}_tx",
-            f"powerline_{source_mac}_from_{target_mac}_rx",
-        }
-        for entry in er.async_entries_for_config_entry(registry, self._entry_id):
-            unique_id = entry.unique_id or ""
-            if unique_id in unique_ids or unique_id.startswith(unique_prefixes):
-                registry.async_remove(entry.entity_id)
 
     def _coerce_link_rates(
         self,
@@ -383,8 +367,8 @@ class PowerlineDataUpdateCoordinator(DataUpdateCoordinator[Dict[str, Any]]):
                 conn.pop("qca_link_stats_error", None)
                 conn.update(updates)
 
-    def _prune_adapters(self, now: float, entry_data: dict[str, Any]) -> None:
-        """Drop adapters that have been offline beyond the retention window."""
+    def _prune_adapters(self, now: float, entry_data: dict[str, Any]) -> list[str]:
+        """Drop and return adapters offline beyond the retention window."""
 
         metadata = entry_data.get("adapter_metadata", {})
         online_macs = entry_data.get("online_macs", set())
@@ -405,6 +389,18 @@ class PowerlineDataUpdateCoordinator(DataUpdateCoordinator[Dict[str, Any]]):
 
         if expired:
             self._sync_adapter_list(entry_data)
+        return expired
+
+    def _log_poll_result(self, mac: str, result: Any) -> None:
+        """Log an adapter's first failed poll and its recovery, not every poll."""
+
+        if isinstance(result, Exception):
+            level = logging.DEBUG if mac in self._failed_polls else logging.WARNING
+            _LOGGER.log(level, "Failed to poll adapter %s: %s", mac, result)
+            self._failed_polls.add(mac)
+        elif mac in self._failed_polls:
+            _LOGGER.warning("Polling adapter %s recovered", mac)
+            self._failed_polls.discard(mac)
 
     async def _async_update_data(self) -> Dict[str, Any]:
         """Fetch data from the powerline network."""
@@ -461,11 +457,11 @@ class PowerlineDataUpdateCoordinator(DataUpdateCoordinator[Dict[str, Any]]):
             qca_diagnostic_links: list[tuple[str, str]] = []
 
             # Process results from each adapter
-            for result in results:
+            for polled_mac, result in zip(ordered_poll_macs, results):
+                self._log_poll_result(polled_mac, result)
                 if isinstance(result, Exception):
-                    _LOGGER.warning(f"Failed to poll adapter: {result}")
                     continue
-                    
+
                 source_mac, stats_list = result
                 
                 if not stats_list:
@@ -534,7 +530,6 @@ class PowerlineDataUpdateCoordinator(DataUpdateCoordinator[Dict[str, Any]]):
                 now,
             )
 
-            expired_links: list[tuple[str, str]] = []
             for key, previous in self.mesh_data.items():
                 if key in fresh_keys:
                     continue
@@ -543,10 +538,11 @@ class PowerlineDataUpdateCoordinator(DataUpdateCoordinator[Dict[str, Any]]):
                 if not source_mac or not target_mac:
                     continue
                 age = now - float(previous.get("last_seen", 0))
-                if age > self._link_retention_seconds:
-                    expired_links.append((source_mac, target_mac))
-                    continue
                 retained = dict(previous)
+                if age > self._link_retention_seconds:
+                    # Forget the rates but keep the link, so its entities (and
+                    # any customisation of them) survive an unplugged adapter.
+                    retained.update(tx_rate=None, rx_rate=None, available=False)
                 retained["stale"] = True
                 if (
                     source_mac not in online_macs
@@ -556,10 +552,12 @@ class PowerlineDataUpdateCoordinator(DataUpdateCoordinator[Dict[str, Any]]):
                     retained["available"] = False
                 mesh_data[key] = retained
 
-            for source_mac, target_mac in expired_links:
-                self._remove_registry_entities_for_link(source_mac, target_mac)
-
-            self._prune_adapters(now, entry_data)
+            for mac in self._prune_adapters(now, entry_data):
+                mesh_data = {
+                    key: link
+                    for key, link in mesh_data.items()
+                    if mac not in (link["source"], link["target"])
+                }
             ensure_index_map(
                 self.hass,
                 entry_data.get("entry"),

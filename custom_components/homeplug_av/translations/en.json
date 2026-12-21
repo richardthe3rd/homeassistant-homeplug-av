@@ -1,0 +1,35 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "HomePlug AV",
+        "description": "Choose the wired network interface on the same network as your powerline adapters.",
+        "data": {
+          "interface": "Network interface",
+          "scan_interval": "Scan interval (seconds)"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "This network interface is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "HomePlug AV options",
+        "data": {
+          "scan_interval": "Scan interval (seconds)",
+          "adapter_retention_seconds": "Remove offline adapters after (seconds)",
+          "link_retention_seconds": "Keep last link rates for (seconds)",
+          "qca_diagnostic_interval_seconds": "Qualcomm link diagnostics interval (seconds, 0 to disable)"
+        },
+        "data_description": {
+          "adapter_retention_seconds": "An adapter that stays offline this long is removed together with its entities.",
+          "link_retention_seconds": "When an adapter stops answering, its link sensors become unavailable after this time at the latest.",
+          "qca_diagnostic_interval_seconds": "Only used by Qualcomm Atheros adapters."
+        }
+      }
+    }
+  }
+}

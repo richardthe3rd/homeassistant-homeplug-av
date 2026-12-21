@@ -22,6 +22,8 @@ def _device_manufacturer(mac: str) -> str:
 
     if mac.startswith("58:d6:1f"):
         return "Ubiquiti"
+    if mac.startswith("d8:44:89"):
+        return "TP-Link"
     return "Unknown"
 
 
@@ -61,10 +63,12 @@ class PLAUtil:
         broadcom_pkts = commands.discover(self.interface, timeout=cmd_timeout)
         for adapter in parsers.parse_discover(broadcom_pkts):
             mac = adapter["mac"].lower()
+            manufacturer = _device_manufacturer(mac)
             adapters_by_mac[mac] = {
                 **adapter,
                 "backend": "broadcom",
-                "manufacturer": "Broadcom",
+                "manufacturer": "Broadcom" if manufacturer == "Unknown" else manufacturer,
+                "chipset_vendor": "Broadcom",
             }
 
         # Standard HomePlug AV capability discovery catches Qualcomm/Atheros

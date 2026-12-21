@@ -5,12 +5,12 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from homeassistant.components.sensor import SensorEntity, SensorStateClass
-
-try:
-    from homeassistant.const import DATA_RATE_MEGABITS_PER_SECOND as UNIT_MBIT_S
-except ImportError:  # Older HA versions
-    UNIT_MBIT_S = "Mbit/s"
+from homeassistant.components.sensor import (
+    SensorDeviceClass,
+    SensorEntity,
+    SensorStateClass,
+)
+from homeassistant.const import UnitOfDataRate
 from homeassistant.core import callback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.helpers.entity import EntityCategory
@@ -203,7 +203,7 @@ QCA_LINK_DIAGNOSTIC_SENSOR_DEFINITIONS = (
         "qca_rx_phy_rate_mbps",
         "mdi:speedometer",
         _format_int,
-        UNIT_MBIT_S,
+        UnitOfDataRate.MEGABITS_PER_SECOND,
         SensorStateClass.MEASUREMENT,
     ),
     (
@@ -548,7 +548,9 @@ class PowerlineMeshSensor(CoordinatorEntity, SensorEntity):
     """Sensor showing rate between specific adapters."""
 
     _attr_icon = "mdi:speedometer"
-    _attr_native_unit_of_measurement = UNIT_MBIT_S
+    _attr_device_class = SensorDeviceClass.DATA_RATE
+    _attr_native_unit_of_measurement = UnitOfDataRate.MEGABITS_PER_SECOND
+    _attr_state_class = SensorStateClass.MEASUREMENT
 
     def __init__(
         self,

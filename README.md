@@ -51,6 +51,7 @@ Observed and tested:
 | Device family | Backend | Notes |
 | --- | --- | --- |
 | UniFi two-wire PoE extender | QCA / Qualcomm Atheros | Reports as QCA6410 with vendor network stats. |
+| TP-Link TL-PA7017P 4.0 and TL-WPA7617 1.0 | Broadcom | Answer Broadcom/MediaXtream discovery. |
 | HomePlug AV2 adapters with OUI `00:1f:84` | Standard HomePlug | Discovery works; optional stats depend on chipset support. |
 | Broadcom/MediaXtream-style adapters | Broadcom | Original command path retained. |
 
@@ -93,8 +94,8 @@ case, but the normal deployment should use a direct wired interface.
 | Option | Default | Description |
 | --- | ---: | --- |
 | Scan interval | 30 seconds | Poll interval for discovery and mesh statistics. |
-| Adapter retention | 24 hours | How long offline adapters are retained before their registry entries are pruned. |
-| Link retention | 5 minutes | How long stale mesh links are retained before their registry entries are pruned. |
+| Adapter retention | 30 days | How long offline adapters are retained before their registry entries are pruned. |
+| Link retention | 5 minutes | How long the last rates of a silent link are retained. Its entities are kept. |
 | QCA diagnostic interval | 5 minutes | How often optional QCA per-link counters are refreshed. Set to `0` to disable automatic QCA link diagnostics. |
 
 ## Entities
@@ -158,8 +159,8 @@ instead of creating parser errors.
 ### Link speed briefly drops or becomes unavailable
 
 Transient zero-rate samples are ignored once a previous good sample exists. If
-all polling fails for longer than the link retention window, the link becomes
-unavailable and is eventually pruned.
+all polling fails for longer than the link retention window, the link sensors
+stay unavailable until the adapters answer again.
 
 ### Running in a VM over Wi-Fi
 

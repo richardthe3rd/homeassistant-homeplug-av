@@ -65,3 +65,17 @@ def test_qca_link_stats_returns_empty_shape_on_no_reply(monkeypatch) -> None:
         "tx": {},
         "rx": {},
     }
+
+
+def test_network_stats_ignore_zero_padding(monkeypatch) -> None:
+    from scapy.layers.l2 import Ether
+    from scapy.packet import Raw
+
+    peer = "d8:44:89:87:5a:c9"
+    payload = bytes(10) + bytes.fromhex(peer.replace(":", "")) + bytes([0x2C, 0x01, 0xC8, 0x00])
+    packet = Ether() / Raw(payload.ljust(46, b"\x00"))
+    monkeypatch.setattr(commands, "get_network_stats", lambda *args, **kwargs: packet)
+
+    pla = PLAUtil(interface="eth0", pla_mac="d8:44:89:33:ba:fa", backend="broadcom")
+
+    assert pla.network_stats() == [{"mac": peer, "to_rate": 300, "from_rate": 200}]

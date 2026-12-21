@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from types import SimpleNamespace
 
 from custom_components.homeplug_av import (
@@ -56,6 +57,7 @@ def _coordinator() -> PowerlineDataUpdateCoordinator:
     coordinator._qca_diagnostic_interval_seconds = 0
     coordinator._last_qca_diagnostic_refresh = 0.0
     coordinator._last_poll_attempts = 0
+    coordinator._failed_polls = set()
     return coordinator
 
 
@@ -232,45 +234,6 @@ def test_remove_registry_entities_for_expired_adapter(monkeypatch) -> None:
     coordinator._remove_registry_entities_for_mac("AA:AA:AA:AA:AA:AA")
 
     assert removed == ["sensor.mac", "sensor.to_expired", "sensor.from_expired"]
-
-
-def test_remove_registry_entities_for_expired_link(monkeypatch) -> None:
-    import custom_components.homeplug_av.coordinator as coordinator_module
-
-    removed: list[str] = []
-    registry = SimpleNamespace(async_remove=removed.append)
-    entries = [
-        SimpleNamespace(
-            unique_id="powerline_aa:aa:aa:aa:aa:aa_to_bb:bb:bb:bb:bb:bb_tx",
-            entity_id="sensor.tx",
-        ),
-        SimpleNamespace(
-            unique_id="powerline_aa:aa:aa:aa:aa:aa_from_bb:bb:bb:bb:bb:bb_rx",
-            entity_id="sensor.rx",
-        ),
-        SimpleNamespace(
-            unique_id="powerline_aa:aa:aa:aa:aa:aa_to_bb:bb:bb:bb:bb:bb_bda",
-            entity_id="sensor.diagnostic",
-        ),
-        SimpleNamespace(
-            unique_id="powerline_bb:bb:bb:bb:bb:bb_to_aa:aa:aa:aa:aa:aa_tx",
-            entity_id="sensor.reverse",
-        ),
-    ]
-    monkeypatch.setattr(coordinator_module.er, "async_get", lambda hass: registry)
-    monkeypatch.setattr(
-        coordinator_module.er,
-        "async_entries_for_config_entry",
-        lambda registry, entry_id: entries,
-    )
-
-    coordinator = _coordinator()
-    coordinator._remove_registry_entities_for_link(
-        "aa:aa:aa:aa:aa:aa",
-        "bb:bb:bb:bb:bb:bb",
-    )
-
-    assert removed == ["sensor.tx", "sensor.rx", "sensor.diagnostic"]
 
 
 def test_zero_rate_samples_are_retained_from_previous_nonzero_values() -> None:
@@ -546,3 +509,89 @@ def test_mixed_backend_update_still_derives_qca_reverse_link() -> None:
     assert coordinator.mesh_data["aa:aa:aa:aa:aa:aa_bb:bb:bb:bb:bb:bb"]["tx_rate"] == 140
     assert coordinator.mesh_data["bb:bb:bb:bb:bb:bb_aa:aa:aa:aa:aa:aa"]["tx_rate"] == 137
     assert coordinator.mesh_data["bb:bb:bb:bb:bb:bb_aa:aa:aa:aa:aa:aa"]["derived"] is True
+
+
+A = "aa:aa:aa:aa:aa:aa"
+B = "bb:bb:bb:bb:bb:bb"
+
+
+def _broadcom_pair() -> tuple[PowerlineDataUpdateCoordinator, dict]:
+    now = time.time()
+    entry_data = {
+        "adapter_metadata": {
+            mac: {"mac": mac, "backend": "broadcom", "last_seen": now} for mac in (A, B)
+        },
+        "adapters": [],
+        "online_macs": {A, B},
+        "discovery_miss_counts": {},
+        "index_map": {A: 1, B: 2},
+        "entry": SimpleNamespace(options={}),
+    }
+    coordinator = _coordinator()
+    coordinator.hass = _FakeAsyncHass(entry_data)
+    coordinator._lock = asyncio.Lock()
+    coordinator._stats_call = lambda mac: [
+        {"mac": B if mac == A else A, "to_rate": 300, "from_rate": 200}
+    ]
+    return coordinator, entry_data
+
+
+def test_expired_link_is_kept_without_rates_and_recovers() -> None:
+    coordinator, _ = _broadcom_pair()
+    asyncio.run(coordinator._async_update_data())
+    good_stats = coordinator._stats_call
+
+    coordinator._link_retention_seconds = -1
+    coordinator._stats_call = lambda mac: []
+    asyncio.run(coordinator._async_update_data())
+
+    link = coordinator.mesh_data[f"{A}_{B}"]
+    assert (link["available"], link["tx_rate"], link["rx_rate"]) == (False, None, None)
+
+    coordinator._stats_call = good_stats
+    asyncio.run(coordinator._async_update_data())
+
+    link = coordinator.mesh_data[f"{A}_{B}"]
+    assert (link["available"], link["tx_rate"], link["rx_rate"]) == (True, 300, 200)
+
+
+def test_pruned_adapter_takes_its_links_with_it(monkeypatch) -> None:
+    coordinator, entry_data = _broadcom_pair()
+    asyncio.run(coordinator._async_update_data())
+    removed: list[str] = []
+    monkeypatch.setattr(coordinator, "_remove_registry_entities_for_mac", removed.append)
+
+    coordinator._stats_call = lambda mac: []
+    entry_data["online_macs"].discard(B)
+    entry_data["adapter_metadata"][B]["last_seen"] = 0
+    asyncio.run(coordinator._async_update_data())
+
+    assert removed == [B]
+    assert set(entry_data["adapter_metadata"]) == {A}
+    assert coordinator.mesh_data == {}
+
+
+def test_poll_failures_are_logged_once_per_outage(caplog) -> None:
+    coordinator, _ = _broadcom_pair()
+    good_stats = coordinator._stats_call
+
+    def _fail(mac):
+        raise OSError("no such device")
+
+    with caplog.at_level("WARNING"):
+        coordinator._stats_call = _fail
+        for _ in range(3):
+            asyncio.run(coordinator._async_update_data())
+        assert [record.getMessage() for record in caplog.records] == [
+            f"Failed to poll adapter {A}: no such device",
+            f"Failed to poll adapter {B}: no such device",
+        ]
+
+        caplog.clear()
+        coordinator._stats_call = good_stats
+        for _ in range(2):
+            asyncio.run(coordinator._async_update_data())
+        assert [record.getMessage() for record in caplog.records] == [
+            f"Polling adapter {A} recovered",
+            f"Polling adapter {B} recovered",
+        ]

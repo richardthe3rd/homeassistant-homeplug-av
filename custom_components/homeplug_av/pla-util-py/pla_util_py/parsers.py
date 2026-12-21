@@ -167,6 +167,9 @@ def parse_network_stats(pkts: list[Any] | Any) -> List[Dict[str, int]]:
         offset = 10
         while offset + 10 <= len(payload):
             mac = _mac_bytes_to_str(payload[offset : offset + 6])
+            if mac == "00:00:00:00:00:00":
+                # Short replies are zero-padded to the minimum frame length.
+                break
             to_rate = payload[offset + 6] | ((payload[offset + 7] & 0x07) << 8)
             from_rate = payload[offset + 8] | ((payload[offset + 9] & 0x07) << 8)
             combined[mac] = {"mac": mac, "to_rate": to_rate, "from_rate": from_rate}
