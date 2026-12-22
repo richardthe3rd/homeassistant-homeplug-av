@@ -1,4 +1,4 @@
-# HomePlug AV (TP-Link fork) for Home Assistant
+# HomePlug AV (richardthe3rd fork) for Home Assistant
 
 A fork of [xuio/homeassistant-homeplug-av](https://github.com/xuio/homeassistant-homeplug-av),
 maintained for two TP-Link powerline adapters: a TL-PA7017P 4.0 and a
@@ -97,7 +97,7 @@ from a link needs a connected GitHub account.
    [Replacing the original](#replacing-the-original) first.
 2. Open `Settings -> Marketplace` and select `Add from link`.
 3. Enter `https://github.com/richardthe3rd/homeassistant-homeplug-av`.
-4. Install `HomePlug AV (TP-Link fork)`.
+4. Install `HomePlug AV (richardthe3rd fork)`.
 5. Restart Home Assistant if it asks you to.
 6. Open `Settings -> Devices & services -> Add integration` and search for
    `HomePlug AV`.
