@@ -5,8 +5,10 @@ maintained for two TP-Link powerline adapters: a TL-PA7017P 4.0 and a
 TL-WPA7617 1.0. The integration is the work of its original author,
 [@xuio](https://github.com/xuio).
 
-> **Status:** version 0.2.0 has been tested with simulated adapters on Home
-> Assistant 2026.12.3. It has not yet been confirmed on real adapters.
+> **Status:** version 0.2.0 is confirmed working on both adapters with Home
+> Assistant 2026.12.3: discovery, online state, link rates and network details
+> (TEI, SNID, CCo and signal level). The restart button and recovery after
+> unplugging an adapter have not been tested on real adapters.
 
 HomePlug AV is a Home Assistant custom integration for monitoring powerline
 adapters on the local Ethernet segment. It discovers HomePlug AV/AV2 devices,
@@ -76,7 +78,7 @@ Reported by upstream, plus the two TP-Link models this fork is for:
 | Device family | Backend | Notes |
 | --- | --- | --- |
 | UniFi two-wire PoE extender | QCA / Qualcomm Atheros | Reports as QCA6410 with vendor network stats. |
-| TP-Link TL-PA7017P 4.0 and TL-WPA7617 1.0 | Broadcom | Both answer Broadcom/MediaXtream discovery. Link rates not yet confirmed with this fork. |
+| TP-Link TL-PA7017P 4.0 and TL-WPA7617 1.0 | Broadcom | Discovery, link rates and network details confirmed. Chipset and Firmware stay unavailable, because the integration only reads them from Qualcomm adapters. |
 | HomePlug AV2 adapters with OUI `00:1f:84` | Standard HomePlug | Discovery works; optional stats depend on chipset support. |
 | Broadcom/MediaXtream-style adapters | Broadcom | Original command path retained. |
 
